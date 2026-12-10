@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P-Mentor Flight Planner</title>
+<meta name="claude:search" content="A flight planning calculator for the Tecnam P-Mentor trainer. It works out ACS fuel (taxi, climb, cruise, contingency, reserve), weight and balance, and take-off and landing distances for a chosen runway, temperature, wind and weight. Tabbed single page with live results and green, amber and red runway checks. Also known as a pilot's flight log, fuel planner or performance calculator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: kneeboard-style planner. Inputs left, live results right, one tab per planning step. */
+:root{--bg:#f1f4f8;--panel:#ffffff;--ink:#14202e;--muted:#556577;--line:#d6dde6;--accent:#0b4f8a;--accent-ink:#ffffff;--field:#f7f9fc;--ok:#17754a;--ok-bg:#dff3e8;--tight:#9a5b00;--tight-bg:#fdecc8;--no:#b3261e;--no-bg:#fbdedb;--sans:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0d1520;--panel:#152131;--ink:#e5ecf4;--muted:#9aabbd;--line:#273a4f;--accent:#5aa9f0;--accent-ink:#0b1622;--field:#101b29;--ok:#6fd6a0;--ok-bg:#133a2a;--tight:#f2bd5c;--tight-bg:#3d2d0c;--no:#ff9a92;--no-bg:#4a1d1a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0d1520;--panel:#152131;--ink:#e5ecf4;--muted:#9aabbd;--line:#273a4f;--accent:#5aa9f0;--accent-ink:#0b1622;--field:#101b29;--ok:#6fd6a0;--ok-bg:#133a2a;--tight:#f2bd5c;--tight-bg:#3d2d0c;--no:#ff9a92;--no-bg:#4a1d1a}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.45}
+*{box-sizing:border-box}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<style>
+.wrap{max-width:1120px;margin:0 auto;padding:20px 16px 48px}
+header.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:14px}
+h1{font-size:22px;font-weight:600;margin:0;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--muted);font-size:13px}
+nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:16px;overflow-x:auto}
+nav.tabs button{font:inherit;font-weight:500;background:none;border:0;color:var(--muted);padding:10px 14px;border-bottom:3px solid transparent;cursor:pointer;white-space:nowrap}
+nav.tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
+nav.tabs button:hover{color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section.pane{display:none}
+section.pane.on{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:16px;align-items:start}
+@media (max-width:860px){section.pane.on{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+.card:last-child{margin-bottom:0}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+.col>.card,.card.full{margin:0}
+.card.full{grid-column:1/-1}
+h2{font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.grid .wide{grid-column:1/-1}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted);min-width:0}
+label.f .in{display:flex;align-items:center;gap:6px}
+label.f input,label.f select{width:100%;min-width:0;font:inherit;font-family:var(--mono);font-size:14px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:6px;padding:7px 8px}
+label.f select{font-family:var(--sans)}
+label.f em{font-style:normal;font-size:12px;color:var(--muted);white-space:nowrap}
+label.f .h{font-size:11.5px;color:var(--muted);opacity:.9}
+label.f.est input{border-color:var(--tight);background:var(--tight-bg)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--field)}
+.tile .k{font-size:12px;color:var(--muted)}
+.tile .v{font-family:var(--mono);font-size:24px;font-weight:500;line-height:1.2;font-variant-numeric:tabular-nums}
+.tile .u{font-size:12px;color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}.pill.tight{background:var(--tight-bg);color:var(--tight)}.pill.no{background:var(--no-bg);color:var(--no)}
+.tile.ok{border-color:var(--ok)}.tile.tight{border-color:var(--tight)}.tile.no{border-color:var(--no)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);font-size:13.5px}
+th{font-weight:500;color:var(--muted);font-size:12px}
+th:first-child,td:first-child{text-align:left}
+td.m{font-family:var(--mono)}
+tr.total td{font-weight:600;border-top:2px solid var(--ink);border-bottom:0}
+.scroll{overflow-x:auto}
+table.legs input{width:64px;font-family:var(--mono);font-size:13px;background:var(--field);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:4px 5px;text-align:right}
+table.legs input.nm{width:120px;text-align:left;font-family:var(--sans)}
+.bar{margin:10px 0 14px}
+.bar .lbl{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-bottom:4px}
+.bar .lbl b{font-family:var(--mono);font-weight:500}
+.bar .track{height:14px;border-radius:7px;background:var(--field);border:1px solid var(--line);overflow:hidden}
+.bar .fill{height:100%;border-radius:7px 0 0 7px}
+.bar .fill.ok{background:var(--ok)}.bar .fill.tight{background:var(--tight)}.bar .fill.no{background:var(--no)}
+.msg{font-size:13px;border-left:3px solid var(--tight);background:var(--tight-bg);padding:8px 10px;border-radius:0 6px 6px 0;margin:8px 0}
+.msg.note{border-left-color:var(--accent);background:var(--field);color:var(--muted)}
+.msg.bad{border-left-color:var(--no);background:var(--no-bg)}
+.kv{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-size:13.5px}
+.kv span:nth-child(odd){color:var(--muted)}
+.kv span:nth-child(even){font-family:var(--mono);text-align:right}
+button.b{font:inherit;font-size:13px;font-weight:500;color:var(--accent);background:none;border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button.b:hover{border-color:var(--accent)}
+button.x{font:inherit;color:var(--muted);background:none;border:0;cursor:pointer;padding:2px 6px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.conv{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:flex-end;padding:10px 14px;margin-bottom:16px}
+.conv .cl{font-size:13px;font-weight:600;color:var(--muted);align-self:center;margin-right:4px}
+.conv label{display:flex;flex-direction:column;gap:3px;font-size:12.5px;color:var(--muted)}
+.conv input{width:96px;font-family:var(--mono);font-size:14px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+.foot{color:var(--muted);font-size:12px;margin-top:22px;max-width:80ch}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="P-Mentor">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#142846">
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <h1>P-Mentor Flight Planner</h1>
+  <span class="sub">Tecnam P-Mentor, G-CMOC and G-CMOF at Scone (EGPT). Hard runways only. Maximum take-off weight 720 kg.</span>
+</header>
+<nav class="tabs" role="tablist" aria-label="Planning steps">
+  <button role="tab" id="t-fuel" data-tab="fuel" aria-selected="true">Fuel plan</button>
+  <button role="tab" id="t-weight" data-tab="weight" aria-selected="false">Weight and balance</button>
+  <button role="tab" id="t-takeoff" data-tab="takeoff" aria-selected="false">Take-off</button>
+  <button role="tab" id="t-landing" data-tab="landing" aria-selected="false">Landing</button>
+</nav>
+
+<div class="card conv" role="group" aria-label="Fuel converter">
+  <span class="cl">Fuel converter</span>
+  <label for="conv-gal">US gallons<input id="conv-gal" type="number" step="any" inputmode="decimal"></label>
+  <label for="conv-l">Litres<input id="conv-l" type="number" step="any" inputmode="decimal"></label>
+  <label for="conv-kg">Kilograms<input id="conv-kg" type="number" step="any" inputmode="decimal"></label>
+  <button class="b" id="conv-use">Use as fuel to load</button>
+</div>
+<section class="pane on" id="p-fuel" role="tabpanel" aria-labelledby="t-fuel">
+  <div class="col">
+    <div class="card"><h2>Flight</h2><div class="grid" id="fuel-in"></div></div>
+    <div class="card"><h2>ACS allowances</h2><div class="grid" id="fuel-in2"></div></div>
+    <div class="card"><h2>Dip and top-up</h2><div class="grid" id="dip-in"></div><div id="dip-out"></div></div>
+  </div>
+  <div class="col">
+    <div class="card"><h2>Fuel result</h2><div id="fuel-out"></div></div>
+  </div>
+  <div class="card full"><h2>Route legs</h2>
+    <div class="scroll"><table class="legs"><thead><tr><th>Leg to</th><th>Dist nm</th><th>Track °M</th><th>Wind °M</th><th>Wind kt</th><th>HDG</th><th>GS kt</th><th>Min</th><th>SkyDemon min</th><th>Diff</th><th></th></tr></thead><tbody id="legs-body"></tbody><tfoot id="legs-foot"></tfoot></table></div>
+    <div class="actions"><button class="b" id="add-leg">Add leg</button><span class="sub" style="align-self:center">Enter your own track, distance and wind for each leg. Add the SkyDemon time for each leg to cross-check. Diff is this planner minus SkyDemon. Times use the cruise TAS in the result above.</span></div>
+  </div>
+</section>
+
+<section class="pane" id="p-weight" role="tabpanel" aria-labelledby="t-weight">
+  <div class="col">
+    <div class="card"><h2>Loading</h2><div class="grid" id="wb-in"></div></div>
+    <div class="card"><h2>Aircraft figures</h2><div class="grid" id="wb-in2"></div></div>
+  </div>
+  <div class="col"><div class="card"><h2>Weight and balance result</h2><div id="wb-out"></div></div></div>
+</section>
+
+<section class="pane" id="p-takeoff" role="tabpanel" aria-labelledby="t-takeoff">
+  <div class="col"><div class="card"><h2>Departure</h2><div class="grid" id="dep-in"></div></div></div>
+  <div class="col"><div class="card"><h2>Take-off check</h2><div id="to-out"></div></div></div>
+</section>
+
+<section class="pane" id="p-landing" role="tabpanel" aria-labelledby="t-landing">
+  <div class="col"><div class="card"><h2>Arrival</h2><div class="grid" id="arr-in"></div><div class="actions"><button class="b" id="copy-dep">Use departure weather and runway</button></div></div></div>
+  <div class="col"><div class="card"><h2>Landing check</h2><div id="ld-out"></div></div></div>
+</section>
+
+<p class="foot">Training aid built from the P-Mentor Aircraft Flight Manual pages 5-10 to 5-16 and 6-9 and the ACS operations manual fuel policy 3.3, as photographed. Values between table columns are interpolated, so they can differ from the printed table by a few metres. Check every figure against the current AFM, the aircraft's own weighing schedule and ACS procedures. The pilot in command decides.</p>
+</div>
+<script>
+/* Calculation core for the P-Mentor flight planner.
+   All tables are transcribed from the Tecnam P-Mentor AFM pages 5-10 to 5-16 (1st ed.) as photographed.
+   Distances in metres, speeds in knots, fuel in US gallons. */
+(function (root) {
+  'use strict';
+
+  var TEMPS = [-25, -15, 0, 15, 30, 50];
+  var ALTS = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000];
+
+  // Take-off (720 kg, flaps T/O, dry paved level runway). Rows = pressure altitude, columns = OAT.
+  var TO_GR = [[240,259,288,319,351,397],[257,277,309,342,376,425],[276,297,331,366,403,458],[296,319,355,393,433,503],[317,342,381,422,470,552],[341,367,409,454,516,606],[366,394,439,499,567,665],[393,424,480,549,624,730],[423,458,529,604,685,802],[457,505,582,665,753,880],[504,557,641,731,828,967]];
+  var TO_50 = [[366,394,439,486,535,604],[392,422,470,521,573,647],[420,453,504,558,615,698],[450,486,541,599,659,766],[483,521,580,642,716,841],[519,559,623,691,787,923],[557,601,669,761,865,1014],[599,646,731,837,950,1113],[644,698,805,921,1044,1222],[696,769,887,1013,1148,1341],[768,848,976,1114,1262,1473]];
+
+  // Landing (720 kg, flaps LND, idle, dry paved level runway).
+  var LD_GR = [[153,159,169,178,187,200],[159,165,175,185,194,207],[165,172,181,191,201,216],[171,178,188,199,209,229],[177,185,195,206,219,243],[184,192,203,215,233,258],[191,199,211,228,248,274],[199,207,223,243,263,291],[206,216,237,258,280,309],[215,230,252,274,297,327],[230,245,268,291,315,347]];
+  var LD_50 = [[415,421,431,440,449,462],[421,427,437,447,456,469],[427,434,443,453,463,479],[433,440,450,461,471,499],[439,447,457,468,485,519],[446,454,465,477,505,541],[453,461,473,497,526,563],[461,469,489,518,547,586],[468,479,510,540,570,610],[479,500,531,563,594,635],[499,521,554,586,618,661]];
+
+  // Rate of climb (ft/min) and balked-landing gradient (%), by weight; rows = 0..10000 ft step 2000.
+  var ROC_ALTS = [0, 2000, 4000, 6000, 8000, 10000];
+  var WEIGHTS = [620, 670, 720];
+  var TO_ROC = {
+    720: [[822,762,678,599,525,433],[712,654,571,493,421,331],[603,546,464,388,317,228],[495,438,358,283,213,126],[386,331,252,178,110,24],[278,224,146,74,6,-78]],
+    670: [[928,865,776,693,615,518],[812,750,663,581,504,409],[697,636,550,470,394,301],[582,522,438,359,285,193],[468,409,326,248,175,85],[354,296,214,138,67,-22]],
+    620: [[1048,981,886,798,715,611],[925,859,766,679,597,496],[802,738,646,560,480,381],[680,616,526,442,364,266],[558,496,407,325,247,151],[437,376,289,208,132,37]]
+  };
+  var EN_ROC = {
+    720: [[855,797,714,638,566,477],[748,691,610,535,464,377],[642,586,507,433,363,277],[536,481,403,330,262,177],[431,377,300,229,162,78],[326,272,197,127,61,-21]],
+    670: [[957,895,808,727,651,557],[844,784,698,618,544,451],[732,672,588,510,436,345],[620,561,479,402,330,240],[508,451,370,294,223,135],[397,340,261,187,117,30]],
+    620: [[1072,1007,914,828,747,646],[952,888,797,712,632,533],[833,769,680,596,518,421],[713,651,563,481,404,309],[594,533,447,366,291,197],[476,416,331,252,178,85]]
+  };
+  var BALKED = {
+    720: [[11.8,10.9,9.7,8.5,7.4,6.1],[10.2,9.3,8.1,6.9,5.9,4.5],[8.6,7.7,6.5,5.4,4.3,3.0],[7.0,6.1,4.9,3.8,2.8,1.5],[5.4,4.5,3.4,2.3,1.3,0.0],[3.8,3.0,1.8,0.8,-0.2,-1.5]],
+    670: [[13.7,12.7,11.4,10.1,8.9,7.4],[11.9,11.0,9.6,8.4,7.2,5.7],[10.2,9.2,7.9,6.7,5.5,4.1],[8.4,7.5,6.2,5.0,3.8,2.4],[6.6,5.7,4.5,3.3,2.2,0.8],[4.9,4.0,2.8,1.6,0.5,-0.9]],
+    620: [[15.7,14.7,13.2,11.8,10.5,8.9],[13.8,12.8,11.3,10.0,8.7,7.1],[11.9,10.9,9.5,8.1,6.9,5.4],[10.0,9.0,7.6,6.3,5.1,3.6],[8.1,7.1,5.8,4.5,3.3,1.8],[6.2,5.3,3.9,2.7,1.5,0.0]]
+  };
+
+  // Cruise (page 5-13). Rows = pressure altitude 0, 5000, 10000 ft; columns = ISA-10, ISA, ISA+30. null = no figure in the POH.
+  var CRUISE_ALTS = [0, 5000, 10000];
+  var CRUISE_DEV = [-10, 0, 30];
+  var CRUISE = {
+    5000: { prop: 2060, flow: [[4.4,4.3,4.4],[4.4,4.4,4.4],[null,null,null]], tas: [[100,101,104],[106,107,110],[null,null,null]], map: [[23.9,24.7,26.9],[23.3,24.1,26.4],[null,null,null]] },
+    4800: { prop: 1975, flow: [[3.7,3.7,3.7],[3.7,3.7,3.7],[3.7,3.4,null]], tas: [[93,93,96],[98,99,102],[99,100,null]], map: [[21.4,22.2,24.3],[21.1,21.8,24.1],[19.2,19.9,null]] },
+    4300: { prop: 1770, flow: [[2.9,2.9,2.9],[2.9,2.9,2.9],[2.9,2.9,2.9]], tas: [[83,83,86],[85,86,88],[86,87,90]], map: [[20.6,21.4,23.5],[20.4,21.1,23.3],[18.8,19.5,21.6]] }
+  };
+
+  var KG_PER_USG = 3.78541 * 0.72;      // 0.72 kg per litre (AFM weight and balance form)
+  var FT_PER_HPA = 27;                  // pressure altitude rule of thumb near sea level
+  var MTOW = 720;
+
+  function bracket(xs, x) {
+    var n = xs.length;
+    if (x <= xs[0]) return [0, 0, x < xs[0]];
+    if (x >= xs[n - 1]) return [n - 2, 1, x > xs[n - 1]];
+    var i = 0;
+    while (x > xs[i + 1]) i++;
+    return [i, (x - xs[i]) / (xs[i + 1] - xs[i]), false];
+  }
+
+  function bilinear(rowsX, colsX, grid, rx, cx) {
+    var b = bracket(rowsX, rx), c = bracket(colsX, cx);
+    var i = b[0], ta = b[1], j = c[0], tt = c[1];
+    var v00 = grid[i][j], v01 = grid[i][j + 1], v10 = grid[i + 1][j], v11 = grid[i + 1][j + 1];
+    var clamped = b[2] || c[2];
+    if (v00 == null || v01 == null || v10 == null || v11 == null) return { v: null, clamped: clamped };
+    var r0 = v00 + (v01 - v00) * tt, r1 = v10 + (v11 - v10) * tt;
+    return { v: r0 + (r1 - r0) * ta, clamped: clamped };
+  }
+
+  function lerp1(xs, ys, x) {
+    var b = bracket(xs, x);
+    return ys[b[0]] + (ys[b[0] + 1] - ys[b[0]]) * b[1];
+  }
+
+  // value from a three-weight table at weight w (kg), clamped to 620..720
+  function byWeight(tbl, w, alt, temp) {
+    var wc = Math.max(620, Math.min(720, w));
+    var b = bracket(WEIGHTS, wc), i = b[0], t = b[1];
+    var lo = bilinear(ROC_ALTS, TEMPS, tbl[WEIGHTS[i]], alt, temp);
+    var hi = bilinear(ROC_ALTS, TEMPS, tbl[WEIGHTS[i + 1]], alt, temp);
+    if (lo.v == null || hi.v == null) return { v: null, clamped: lo.clamped };
+    return { v: lo.v + (hi.v - lo.v) * t, clamped: lo.clamped || hi.clamped, weightClamped: w < 620 || w > 720 };
+  }
+
+  function pressureAltitude(elev, qnh) {
+    return elev + (1013 - qnh) * FT_PER_HPA;
+  }
+
+  function windComponents(rwyHdg, dir, spd) {
+    var r = (dir - rwyHdg) * Math.PI / 180;
+    return { head: spd * Math.cos(r), cross: spd * Math.sin(r) };
+  }
+
+  function slopeRate(alt, up) {
+    return lerp1([0, 5000, 10000], up ? [5, 6, 7] : [6, 7, 8], alt);
+  }
+
+  function tasFromIas(ias, pa) {
+    return ias * (1 + 0.02 * pa / 1000);
+  }
+
+  function gradientFromRoc(roc, ias, pa) {
+    var tas = tasFromIas(ias, pa);
+    return roc / (tas * 101.27) * 100;
+  }
+
+  function status(ratio) {
+    if (ratio <= 0.85) return 'ok';
+    if (ratio <= 1) return 'tight';
+    return 'no';
+  }
+  function worst(a, b) {
+    var order = { ok: 0, tight: 1, no: 2 };
+    return order[a] >= order[b] ? a : b;
+  }
+
+  function takeoff(i) {
+    var pa = pressureAltitude(i.elev, i.qnh);
+    var gr = bilinear(ALTS, TEMPS, TO_GR, pa, i.oat);
+    var d50 = bilinear(ALTS, TEMPS, TO_50, pa, i.oat);
+    var w = wind(i);
+    var margin = i.margin > 0 ? i.margin : 1;
+    var grReq = gr.v * margin, d50Req = d50.v * margin;
+    var roc = byWeight(TO_ROC, i.weight, pa, i.oat);
+    var gradTO = gradientFromRoc(roc.v, 61, pa);
+    var ocr = byWeight(EN_ROC, i.weight, pa, i.oat);
+    var gradEN = gradientFromRoc(ocr.v, 70, pa);
+    var warnings = [];
+    if (w.head < -0.5) warnings.push('Tailwind of ' + Math.abs(w.head).toFixed(0) + ' kt. The AFM pages I have give no take-off wind correction, so the distances above are too short. Use a different runway or get the AFM take-off wind factors.');
+    if (i.slope > 0) warnings.push('Uphill runway. The AFM pages I have give no take-off slope correction, so the distances above are too short.');
+    if (gr.clamped || d50.clamped) warnings.push('Pressure altitude or temperature is outside the AFM table (0 to 10,000 ft, -25 to 50 C). The nearest table edge was used.');
+    if (i.weight > MTOW) warnings.push('Take-off weight is above the 720 kg maximum.');
+    var notes = [];
+    if (i.weight < 720) notes.push('The AFM take-off table is for 720 kg only. At your lighter weight the real distances will be a little shorter, but no correction is applied.');
+    var ratioGR = grReq / i.avail, ratio50 = d50Req / i.avail;
+    var s50 = status(ratio50), sGR = status(ratioGR);
+    var climbOK = null;
+    if (i.reqGrad > 0) climbOK = gradTO >= i.reqGrad;
+    return {
+      pa: pa, wind: w, gr: gr.v, d50: d50.v, grReq: grReq, d50Req: d50Req, margin: margin,
+      ratioGR: ratioGR, ratio50: ratio50, statusGR: sGR, status50: s50, status: s50,
+      spareGR: i.avail - grReq, spare50: i.avail - d50Req,
+      rocTO: roc.v, gradTO: gradTO, rocEN: ocr.v, gradEN: gradEN, climbOK: climbOK,
+      warnings: warnings, notes: notes
+    };
+  }
+
+  function wind(i) {
+    return windComponents(i.rwyHdg, i.wdir, i.wspd);
+  }
+
+  function landing(i) {
+    var pa = pressureAltitude(i.elev, i.qnh);
+    var gr = bilinear(ALTS, TEMPS, LD_GR, pa, i.oat);
+    var d50 = bilinear(ALTS, TEMPS, LD_50, pa, i.oat);
+    var w = wind(i);
+    var H = w.head;
+    var windGR = H >= 0 ? Math.max(0.5, 1 - 0.05 * H / 3) : 1 + 0.20 * (-H) / 3;
+    var windTot = H >= 0 ? Math.max(0.5, 1 - 0.03 * H / 3) : 1 + 0.13 * (-H) / 3;
+    var weightF = i.weight < MTOW ? 1 - 0.03 * (MTOW - i.weight) / 50 : 1;
+    var s = i.slope || 0;
+    var slopeF = s > 0 ? Math.max(0.5, 1 - s * slopeRate(pa, true) / 100) : 1 + (-s) * slopeRate(pa, false) / 100;
+    var grBase = gr.v * windGR * weightF;
+    var grC = grBase * slopeF;
+    var d50C = d50.v * windTot * weightF + (grC - grBase);
+    var margin = i.margin > 0 ? i.margin : 1;
+    var grReq = grC * margin, d50Req = d50C * margin;
+    var bk = byWeight(BALKED, i.weight, pa, i.oat);
+    var warnings = [];
+    if (H < -0.5) warnings.push('Tailwind of ' + Math.abs(H).toFixed(0) + ' kt adds ' + Math.round((windGR - 1) * 100) + '% to the ground run and ' + Math.round((windTot - 1) * 100) + '% to the total distance.');
+    if (gr.clamped || d50.clamped) warnings.push('Pressure altitude or temperature is outside the AFM table (0 to 10,000 ft, -25 to 50 C). The nearest table edge was used.');
+    if (i.weight > MTOW) warnings.push('Landing weight is above 720 kg.');
+    if (H >= 0 && (1 - 0.05 * H / 3) < 0.5) warnings.push('Headwind credit is capped at 50% of the distance.');
+    var ratioGR = grReq / i.avail, ratio50 = d50Req / i.avail;
+    var s50 = status(ratio50), sGR = status(ratioGR);
+    var gradFt = bk.v * 60.76;
+    var climbOK = i.reqGrad > 0 ? bk.v >= i.reqGrad : null;
+    return {
+      pa: pa, wind: w, grBase: gr.v, d50Base: d50.v, windGR: windGR, windTot: windTot, weightF: weightF, slopeF: slopeF,
+      gr: grC, d50: d50C, grReq: grReq, d50Req: d50Req, margin: margin,
+      ratioGR: ratioGR, ratio50: ratio50, statusGR: sGR, status50: s50, status: s50,
+      spareGR: i.avail - grReq, spare50: i.avail - d50Req,
+      balked: bk.v, balkedFtNm: gradFt, climbOK: climbOK, warnings: warnings
+    };
+  }
+
+  function cruise(alt, rpm, dev) {
+    var t = CRUISE[rpm];
+    var tas = bilinear(CRUISE_ALTS, CRUISE_DEV, t.tas, alt, dev);
+    var flow = bilinear(CRUISE_ALTS, CRUISE_DEV, t.flow, alt, dev);
+    var map = bilinear(CRUISE_ALTS, CRUISE_DEV, t.map, alt, dev);
+    if (tas.v == null || flow.v == null) return { ok: false, clamped: tas.clamped };
+    return { ok: true, tas: tas.v, flow: flow.v, map: map.v, prop: t.prop, ias: tas.v / (1 + 0.02 * alt / 1000), clamped: tas.clamped };
+  }
+
+  // climb from start pressure altitude to cruise altitude on the en-route table (flaps up, 70 KIAS)
+  function climb(startPA, endPA, oatField, weight) {
+    if (endPA <= startPA) return { minutes: 0, nm: 0, ok: true };
+    var step = 50, h = startPA, minutes = 0, nm = 0;
+    while (h < endPA - 1e-9) {
+      var hn = Math.min(h + step, endPA), mid = (h + hn) / 2;
+      var temp = oatField - 2 * (mid - startPA) / 1000;
+      var r = byWeight(EN_ROC, weight, Math.max(0, mid), temp);
+      if (r.v == null || r.v <= 0) return { ok: false, minutes: NaN, nm: NaN, ceiling: h };
+      var dt = (hn - h) / r.v;
+      minutes += dt;
+      nm += dt / 60 * tasFromIas(70, mid);
+      h = hn;
+    }
+    return { ok: true, minutes: minutes, nm: nm };
+  }
+
+  function legCalc(leg, tas) {
+    var rad = (leg.wdir - leg.trk) * Math.PI / 180;
+    var s = leg.wspd / tas * Math.sin(rad);
+    if (Math.abs(s) >= 1) return { ok: false };
+    var wca = Math.asin(s);
+    var gs = tas * Math.cos(wca) - leg.wspd * Math.cos(rad);
+    if (gs <= 5) return { ok: false };
+    var hdg = (leg.trk + wca * 180 / Math.PI + 360) % 360;
+    return { ok: true, gs: gs, hdg: hdg, minutes: leg.dist / gs * 60 };
+  }
+
+  function weightBalance(w) {
+    var fuelKg = w.fuelGal * KG_PER_USG;
+    var rows = [
+      { name: 'Empty aircraft', kg: w.emptyKg, moment: w.emptyMoment, arm: w.emptyMoment / w.emptyKg },
+      { name: 'Pilot', kg: w.pilot, moment: w.pilot * w.pilotArm, arm: w.pilotArm },
+      { name: 'Co-pilot', kg: w.copilot, moment: w.copilot * w.pilotArm, arm: w.pilotArm },
+      { name: 'Baggage', kg: w.bag, moment: w.bag * w.bagArm, arm: w.bagArm },
+      { name: 'Fuel', kg: fuelKg, moment: fuelKg * w.fuelArm, arm: w.fuelArm }
+    ];
+    var kg = 0, mom = 0;
+    rows.forEach(function (r) { kg += r.kg; mom += r.moment; });
+    var cg = mom / kg;
+    return { rows: rows, fuelKg: fuelKg, tow: kg, moment: mom, cg: cg, mac: (cg - w.macDatum) / w.macLength * 100, over: kg - MTOW };
+  }
+
+  function fuelPlan(f) {
+    var startPA = pressureAltitude(f.elev, f.qnh);
+    var cruiseAlt = f.cruiseAlt;
+    var tempC = f.oat - 2 * (cruiseAlt - startPA) / 1000;
+    var dev = tempC - (15 - 2 * cruiseAlt / 1000);
+    var cr = cruise(cruiseAlt, f.rpm, dev);
+    var out = { startPA: startPA, tempC: tempC, dev: dev, cruise: cr, warnings: [] };
+    if (!cr.ok) { out.error = 'The AFM has no cruise figure for this altitude, RPM and temperature. Try 4800 or 4300 RPM, or a lower altitude.'; return out; }
+    var legs = [], total = 0, bad = false;
+    f.legs.forEach(function (l) {
+      var r = legCalc(l, cr.tas);
+      if (!r.ok) bad = true;
+      legs.push(r);
+      if (r.ok) total += r.minutes;
+    });
+    out.legs = legs;
+    out.routeMinutes = total;
+    out.distance = f.legs.reduce(function (a, l) { return a + l.dist; }, 0);
+    if (bad) out.warnings.push('A leg has a wind stronger than the aircraft can make good. Check the wind on that leg.');
+    var cl = climb(startPA, cruiseAlt, f.oat, f.weight);
+    out.climb = cl;
+    if (!cl.ok) { out.error = 'The aircraft cannot climb to this altitude at this weight and temperature on the AFM table.'; return out; }
+    var airborne = f.overrideMin > 0 ? f.overrideMin : total;
+    out.airborne = airborne;
+    out.usedOverride = f.overrideMin > 0;
+    var cruiseMin = Math.max(0, airborne - cl.minutes);
+    var items = {
+      taxi: f.taxiMin / 60 * f.groundBurn,
+      climb: cl.minutes / 60 * f.climbBurn,
+      cruise: cruiseMin / 60 * cr.flow,
+      landing: f.landMin / 60 * f.groundBurn
+    };
+    items.contingency = f.contPct / 100 * (items.climb + items.cruise + items.landing);
+    items.reserve = f.reserveMin / 60 * cr.flow;
+    items.divert = f.divert || 0;
+    items.total = items.taxi + items.climb + items.cruise + items.landing + items.contingency + items.reserve + items.divert;
+    out.cruiseMin = cruiseMin;
+    out.items = items;
+    out.burned = items.climb + items.cruise + items.landing;
+    out.tripNoLanding = items.climb + items.cruise;
+    out.spare = f.fuelLoad - items.total;
+    out.spareMin = out.spare / cr.flow * 60;
+    out.enough = out.spare >= -1e-9;
+    return out;
+  }
+
+  var api = {
+    TEMPS: TEMPS, ALTS: ALTS, KG_PER_USG: KG_PER_USG, MTOW: MTOW,
+    bilinear: bilinear, byWeight: byWeight, pressureAltitude: pressureAltitude, windComponents: windComponents,
+    takeoff: takeoff, landing: landing, cruise: cruise, climb: climb, legCalc: legCalc, weightBalance: weightBalance, fuelPlan: fuelPlan,
+    tasFromIas: tasFromIas, gradientFromRoc: gradientFromRoc,
+    TO_GR: TO_GR, TO_50: TO_50, LD_GR: LD_GR, LD_50: LD_50
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Calc = api;
+})(typeof window !== 'undefined' ? window : this);
+
+</script>
+<script>
+(function () {
+  'use strict';
+  var C = window.Calc, KEY = 'pmentor-planner-v2';
+  var RWY = { '03': { hdg: 30, len: 853 }, '21': { hdg: 210, len: 853 }, '09': { hdg: 90, len: 609 }, '27': { hdg: 270, len: 609 } };
+
+  function env(rwy) { return { elev: 395, qnh: 1013, oat: 5, rwy: rwy, rwyHdg: RWY[rwy].hdg, wdir: 220, wspd: 10, avail: RWY[rwy].len, slope: 0, margin: 1, reqGrad: '', xwLimit: '' }; }
+  var DEFAULTS = {
+    fuel: { cruiseAlt: 3000, rpm: '4800', climbBurn: 7, dip: '', taxiMin: 15, landMin: 10, groundBurn: 5, contPct: 5, reserveMin: 45, divert: 0, fuelLoad: 15,
+      legs: [
+        { n: 'Friarton Bridge', dist: 3.9, trk: 198, wdir: 307, wspd: 24, sd: '' }, { n: 'Ladybank', dist: 11, trk: 123, wdir: 307, wspd: 24, sd: '' },
+        { n: 'Crail', dist: 18, trk: 92, wdir: 311, wspd: 22, sd: '' }, { n: 'Broughty Castle', dist: 15, trk: 323, wdir: 311, wspd: 22, sd: '' },
+        { n: 'C A', dist: 14, trk: 291, wdir: 308, wspd: 25, sd: '' }, { n: 'EGPT Perth/Scone', dist: 7.2, trk: 209, wdir: 307, wspd: 23, sd: '' }] },
+    wb: { emptyKg: 459, emptyMoment: 788.075, pilot: 94, copilot: 95, bag: 0, pilotArm: 1.94, bagArm: 2.26, fuelArm: 2.139, macDatum: 1.441, macLength: 1.357, fwd: '', aft: '' },
+    dep: env('21'), arr: env('27'), conv: { gal: 15 }
+  };
+  DEFAULTS.arr.weightOverride = '';
+  var S = load();
+  var tab = 'fuel';
+
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function merge(d, s) {
+    Object.keys(s || {}).forEach(function (k) {
+      if (Array.isArray(s[k])) d[k] = s[k];
+      else if (s[k] && typeof s[k] === 'object' && d[k] && typeof d[k] === 'object') merge(d[k], s[k]);
+      else if (k in d) d[k] = s[k];
+    });
+    return d;
+  }
+  function load() { try { var r = localStorage.getItem(KEY); if (r) return merge(clone(DEFAULTS), JSON.parse(r)); } catch (e) {} return clone(DEFAULTS); }
+  function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+  function getP(p) { return p.split('.').reduce(function (o, k) { return o == null ? o : o[k]; }, S); }
+  function setP(p, v) { var a = p.split('.'), o = S; for (var i = 0; i < a.length - 1; i++) o = o[a[i]]; o[a[a.length - 1]] = v; }
+  function n(x) { return x === '' || x == null ? NaN : +x; }
+  function z(x) { var v = n(x); return isFinite(v) ? v : 0; }
+  function fmt(x, d) { return isFinite(x) ? x.toFixed(d == null ? 0 : d) : '—'; }
+  function ft(m) { return m * 3.28084; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function field(label, path, o) {
+    o = o || {};
+    var id = o.id || 'f-' + path.replace(/\./g, '-');
+    var ctl;
+    if (o.options) ctl = '<select id="' + id + '" data-k="' + path + '">' + o.options.map(function (x) { return '<option value="' + x[0] + '">' + esc(x[1]) + '</option>'; }).join('') + '</select>';
+    else ctl = '<input id="' + id + '" data-k="' + path + '" type="number" step="' + (o.step || 'any') + '" inputmode="decimal">';
+    return '<label class="f' + (o.wide ? ' wide' : '') + (o.est ? ' est' : '') + '" for="' + id + '"><span>' + esc(label) + '</span><span class="in">' + ctl + (o.unit ? '<em>' + o.unit + '</em>' : '') + '</span>' + (o.hint ? '<span class="h">' + esc(o.hint) + '</span>' : '') + '</label>';
+  }
+  function envFields(p) {
+    return field('Runway', p + '.rwy', { options: [['03', '03 (853 m)'], ['21', '21 (853 m)'], ['09', '09 (609 m)'], ['27', '27 (609 m)'], ['other', 'Other runway']] }) +
+      field('Runway length available', p + '.avail', { unit: 'm' }) +
+      field('Runway heading (nominal)', p + '.rwyHdg', { unit: '°M', hint: 'Edit if you know the exact figure.' }) +
+      field('Runway slope', p + '.slope', { unit: '%', step: '0.1', hint: 'Positive is uphill.' }) +
+      field('Aerodrome elevation', p + '.elev', { unit: 'ft' }) +
+      field('QNH', p + '.qnh', { unit: 'hPa' }) +
+      field('Temperature', p + '.oat', { unit: '°C' }) +
+      field('Safety margin factor', p + '.margin', { step: '0.01', hint: '1.00 is the AFM figure. Use what ACS requires.' }) +
+      field('Wind direction', p + '.wdir', { unit: '°M' }) +
+      field('Wind speed', p + '.wspd', { unit: 'kt' }) +
+      field('Required climb gradient', p + '.reqGrad', { unit: '%', hint: 'Optional. For an obstacle or procedure.' }) +
+      field('Crosswind limit', p + '.xwLimit', { unit: 'kt', hint: 'Optional. Enter the figure from your AFM or ACS.' });
+  }
+
+  function build() {
+    document.getElementById('fuel-in').innerHTML =
+      field('Cruise altitude', 'fuel.cruiseAlt', { unit: 'ft' }) +
+      field('Cruise power', 'fuel.rpm', { options: [['4800', '4800 RPM (prop 1975)'], ['5000', '5000 RPM (prop 2060)'], ['4300', '4300 RPM (prop 1770)']], hint: 'About 90 KIAS is the 4800 row. Prop 2050 is the 5000 row.' }) +
+      field('Fuel to load', 'fuel.fuelLoad', { unit: 'US gal', step: '0.1', hint: 'Usable fuel is 26.4 US gal.' }) +
+      field('Climb fuel burn', 'fuel.climbBurn', { unit: 'US gal/hr', step: '0.1', est: true, hint: 'Estimate. Not on the AFM pages. Enter the Tecnam figure.' });
+    document.getElementById('fuel-in2').innerHTML =
+      field('1. Start, taxi, power check', 'fuel.taxiMin', { unit: 'min', hint: 'Includes 5 minutes of extra margin.' }) +
+      field('5. Approach and landing', 'fuel.landMin', { unit: 'min', hint: 'Landing and circuit, with 5 minutes of extra margin.' }) +
+      field('Burn for items 1 and 5', 'fuel.groundBurn', { unit: 'US gal/hr', step: '0.1', hint: 'ACS planning burn of 5 US gal/hr.' }) +
+      field('6(i). Contingency', 'fuel.contPct', { unit: '%', hint: 'ACS: 5% of items 2, 3, 4 and 5.' }) +
+      field('6(ii). Reserve', 'fuel.reserveMin', { unit: 'min', hint: 'ACS: 45 minutes flight fuel, at cruise burn.' }) +
+      field('6(iii–iv). Diversion', 'fuel.divert', { unit: 'US gal', step: '0.1', hint: 'Fuel to the diversion plus its approach, go-around and landing, if required.' });
+    document.getElementById('dip-in').innerHTML =
+      field('Fuel in the tanks now (dip)', 'fuel.dip', { unit: 'US gal', step: '0.1', hint: 'Total from your dip reading.' });
+    document.getElementById('wb-in').innerHTML =
+      field('Pilot', 'wb.pilot', { unit: 'kg' }) + field('Co-pilot', 'wb.copilot', { unit: 'kg' }) +
+      field('Baggage', 'wb.bag', { unit: 'kg' }) + field('Fuel loaded', 'fuel.fuelLoad', { id: 'f-wb-fuelLoad', unit: 'US gal', step: '0.1', hint: 'Same figure as the Fuel plan tab.' });
+    document.getElementById('wb-in2').innerHTML =
+      field('Empty weight', 'wb.emptyKg', { unit: 'kg', hint: 'From the form you photographed. Check the aircraft weighing schedule.' }) +
+      field('Empty moment', 'wb.emptyMoment', { unit: 'kg·m', step: '0.001' }) +
+      field('Seat arm', 'wb.pilotArm', { unit: 'm', step: '0.001' }) + field('Baggage arm', 'wb.bagArm', { unit: 'm', step: '0.001' }) +
+      field('Fuel arm', 'wb.fuelArm', { unit: 'm', step: '0.001' }) + field('MAC datum', 'wb.macDatum', { unit: 'm', step: '0.001' }) +
+      field('MAC length', 'wb.macLength', { unit: 'm', step: '0.001' }) +
+      field('Forward CG limit', 'wb.fwd', { unit: '% MAC', hint: 'Optional. Not on the pages I have.' }) +
+      field('Aft CG limit', 'wb.aft', { unit: '% MAC', hint: 'Optional. Not on the pages I have.' });
+    document.getElementById('dep-in').innerHTML = envFields('dep') + '<p class="sub wide" style="margin:0">Example weather. Replace it with today\'s. Take-off weight comes from the Weight and balance tab.</p>';
+    document.getElementById('arr-in').innerHTML = envFields('arr') +
+      field('Landing weight override', 'arr.weightOverride', { unit: 'kg', hint: 'Optional. Leave blank to use take-off weight minus fuel burned.' });
+    renderLegs();
+    sync();
+  }
+
+  function sync() {
+    document.querySelectorAll('[data-k]').forEach(function (el) {
+      if (el === document.activeElement) return;
+      var v = getP(el.dataset.k);
+      el.value = v == null ? '' : v;
+    });
+  }
+
+  function renderLegs() {
+    document.getElementById('legs-body').innerHTML = S.fuel.legs.map(function (l, i) {
+      var p = 'fuel.legs.' + i + '.';
+      function c(k, t) { return '<td><input data-k="' + p + k + '" ' + (t ? 'type="text" class="nm"' : 'type="number" step="any" inputmode="decimal"') + ' aria-label="' + k + ' leg ' + (i + 1) + '"></td>'; }
+      return '<tr>' + c('n', true) + c('dist') + c('trk') + c('wdir') + c('wspd') + '<td class="m" id="lh' + i + '"></td><td class="m" id="lg' + i + '"></td><td class="m" id="lm' + i + '"></td>' + c('sd') + '<td class="m" id="ld' + i + '"></td><td><button class="x" data-del="' + i + '" aria-label="Remove leg ' + (i + 1) + '">×</button></td></tr>';
+    }).join('');
+    sync();
+  }
+
+  function pill(st) { return '<span class="pill ' + st + '">' + { ok: 'Fits', tight: 'Tight', no: 'Too short' }[st] + '</span>'; }
+  function barRow(label, req, avail, st) {
+    var pct = req / avail * 100;
+    return '<div class="bar"><div class="lbl"><span>' + label + '</span><span><b>' + fmt(req) + ' m</b> of ' + fmt(avail) + ' m &nbsp;' + pill(st) + '</span></div><div class="track"><div class="fill ' + st + '" style="width:' + Math.max(2, Math.min(100, pct)) + '%"></div></div><div class="sub" style="margin-top:2px">' + fmt(pct) + '% of the runway, ' + fmt(ft(req)) + ' ft</div></div>';
+  }
+  function msgs(w, notes, extra) {
+    var h = '';
+    (w || []).forEach(function (t) { h += '<div class="msg">' + esc(t) + '</div>'; });
+    (extra || []).forEach(function (t) { h += '<div class="msg bad">' + esc(t) + '</div>'; });
+    (notes || []).forEach(function (t) { h += '<div class="msg note">' + esc(t) + '</div>'; });
+    return h;
+  }
+  function envIn(e) {
+    return { elev: n(e.elev), qnh: n(e.qnh), oat: n(e.oat), rwyHdg: n(e.rwyHdg), wdir: z(e.wdir), wspd: z(e.wspd), avail: n(e.avail), margin: n(e.margin), slope: z(e.slope), reqGrad: z(e.reqGrad) };
+  }
+
+  function recalc() {
+    var f = S.fuel, w = S.wb, KG = C.KG_PER_USG;
+    var wb = C.weightBalance({ emptyKg: n(w.emptyKg), emptyMoment: n(w.emptyMoment), pilot: z(w.pilot), copilot: z(w.copilot), bag: z(w.bag), pilotArm: n(w.pilotArm), bagArm: n(w.bagArm), fuelGal: z(f.fuelLoad), fuelArm: n(w.fuelArm), macDatum: n(w.macDatum), macLength: n(w.macLength) });
+    var legsIn = f.legs.map(function (l) { return { dist: n(l.dist), trk: n(l.trk), wdir: z(l.wdir), wspd: z(l.wspd) }; });
+    var valid = legsIn.filter(function (l) { return isFinite(l.dist) && isFinite(l.trk); });
+    var d = S.dep, fp = C.fuelPlan({ elev: n(d.elev), qnh: n(d.qnh), oat: n(d.oat), cruiseAlt: n(f.cruiseAlt), rpm: f.rpm, climbBurn: z(f.climbBurn), taxiMin: z(f.taxiMin), landMin: z(f.landMin), groundBurn: z(f.groundBurn), contPct: z(f.contPct), reserveMin: z(f.reserveMin), divert: z(f.divert), overrideMin: 0, fuelLoad: z(f.fuelLoad), weight: wb.tow, legs: valid });
+    renderFuel(fp, wb);
+    renderDip();
+    var burnKg = fp.items ? fp.tripNoLanding * KG : 0;
+    var lw = isFinite(n(S.arr.weightOverride)) ? n(S.arr.weightOverride) : wb.tow - burnKg;
+    renderWB(wb, burnKg);
+    renderTO(wb);
+    renderLD(lw, isFinite(n(S.arr.weightOverride)));
+  }
+
+  function renderFuel(fp, wb) {
+    var KG = C.KG_PER_USG, out = document.getElementById('fuel-out');
+    // fill leg cells (valid legs keep their order)
+    var vi = 0;
+    S.fuel.legs.forEach(function (l, i) {
+      var ok = isFinite(n(l.dist)) && isFinite(n(l.trk)), r = ok && fp.legs ? fp.legs[vi++] : null;
+      document.getElementById('lh' + i).textContent = r && r.ok ? fmt(r.hdg) + '°' : '—';
+      document.getElementById('lg' + i).textContent = r && r.ok ? fmt(r.gs) : '—';
+      document.getElementById('lm' + i).textContent = r && r.ok ? fmt(r.minutes, 1) : '—';
+      var sd = n(l.sd);
+      document.getElementById('ld' + i).textContent = r && r.ok && isFinite(sd) ? (r.minutes - sd >= 0 ? '+' : '') + fmt(r.minutes - sd, 1) : '';
+    });
+    var sdTot = 0, sdAny = false;
+    S.fuel.legs.forEach(function (l) { var s = n(l.sd); if (isFinite(s)) { sdTot += s; sdAny = true; } });
+    document.getElementById('legs-foot').innerHTML = '<tr class="total"><td>Total</td><td class="m">' + fmt(fp.distance, 1) + '</td><td></td><td></td><td></td><td></td><td></td><td class="m">' + fmt(fp.routeMinutes, 1) + '</td><td class="m">' + (sdAny ? fmt(sdTot, 1) : '') + '</td><td class="m">' + (sdAny && isFinite(fp.routeMinutes) ? (fp.routeMinutes - sdTot >= 0 ? '+' : '') + fmt(fp.routeMinutes - sdTot, 1) : '') + '</td><td></td></tr>';
+    if (fp.error) { out.innerHTML = '<div class="msg bad">' + esc(fp.error) + '</div>'; return; }
+    var it = fp.items, c = fp.cruise;
+    var rows = [
+      ['1', 'Start, taxi, power check, ' + fmt(n(S.fuel.taxiMin)) + ' min', it.taxi], ['2', 'Take-off and climb', it.climb], ['3–4', 'Cruise and descent', it.cruise], ['5', 'Approach and landing, ' + fmt(n(S.fuel.landMin)) + ' min', it.landing],
+      ['6(i)', 'Contingency', it.contingency], ['6(ii)', 'Reserve, ' + fmt(n(S.fuel.reserveMin)) + ' min', it.reserve]];
+    if (it.divert > 0) rows.push(['6(iii–iv)', 'Diversion', it.divert]);
+    var st = fp.enough ? 'ok' : 'no';
+    out.innerHTML =
+      '<div class="tiles">' +
+      '<div class="tile"><div class="k">Minimum fuel</div><div class="v">' + fmt(it.total, 1) + '</div><div class="u">US gal, ' + fmt(it.total * KG, 1) + ' kg</div></div>' +
+      '<div class="tile ' + st + '"><div class="k">Fuel to load</div><div class="v">' + fmt(n(S.fuel.fuelLoad), 1) + '</div><div class="u">US gal, ' + fmt(n(S.fuel.fuelLoad) * KG, 1) + ' kg</div></div>' +
+      '<div class="tile"><div class="k">' + (fp.enough ? 'Spare fuel' : 'Short by') + '</div><div class="v">' + fmt(Math.abs(fp.spare), 1) + '</div><div class="u">US gal, ' + fmt(Math.abs(fp.spareMin)) + ' min at cruise</div></div></div>' +
+      (fp.enough ? '<div style="margin-bottom:12px"><span class="pill ok">Loaded fuel covers the ACS minimum</span></div>' : '<div class="msg bad">The fuel you plan to load is below the ACS minimum. Load at least ' + fmt(it.total, 1) + ' US gal.</div>') +
+      '<table><thead><tr><th>ACS item</th><th></th><th>US gal</th><th>kg</th></tr></thead><tbody>' +
+      rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td style="text-align:left">' + esc(r[1]) + '</td><td class="m">' + fmt(r[2], 2) + '</td><td class="m">' + fmt(r[2] * KG, 1) + '</td></tr>'; }).join('') +
+      '<tr class="total"><td></td><td style="text-align:left">Minimum fuel</td><td class="m">' + fmt(it.total, 2) + '</td><td class="m">' + fmt(it.total * KG, 1) + '</td></tr></tbody></table>' +
+      '<div class="kv" style="margin-top:14px"><span>Cruise at ' + fmt(n(S.fuel.cruiseAlt)) + ' ft</span><span>TAS ' + fmt(c.tas) + ' kt, about ' + fmt(c.ias) + ' KIAS</span>' +
+      '<span>Cruise burn and manifold pressure</span><span>' + fmt(c.flow, 1) + ' US gal/hr, ' + fmt(c.map, 1) + ' inHg</span>' +
+      '<span>Climb to cruise altitude</span><span>' + fmt(fp.climb.minutes, 1) + ' min, ' + fmt(fp.climb.nm, 1) + ' nm in still air</span>' +
+      '<span>Airborne time used</span><span>' + fmt(fp.airborne, 0) + ' min' + ' (from the legs)' + '</span>' +
+      '<span>Fuel burned in flight, items 2 to 5</span><span>' + fmt(fp.burned, 2) + ' US gal</span></div>' +
+      msgs(fp.warnings.concat(c.clamped ? ['Temperature at cruise altitude is outside the AFM cruise table. The nearest column was used.'] : []), ['Cruise TAS and burn are interpolated from the AFM cruise table. The route time assumes cruise speed on every leg, so it is a little optimistic through the climb.']) +
+      '<div class="actions"><button class="b" id="copy-fuel">Copy fuel summary</button></div>';
+    var cf = document.getElementById('copy-fuel');
+    if (cf) cf.onclick = function () {
+      var t = 'ACS fuel plan, ' + fmt(fp.distance, 1) + ' nm, ' + fmt(fp.airborne) + ' min\n' + rows.map(function (r) { return r[0] + ' ' + r[1] + ': ' + fmt(r[2], 2) + ' US gal'; }).join('\n') + '\nMinimum fuel: ' + fmt(it.total, 1) + ' US gal (' + fmt(it.total * KG, 1) + ' kg)\nFuel loaded: ' + fmt(n(S.fuel.fuelLoad), 1) + ' US gal';
+      try { navigator.clipboard.writeText(t).then(function () { cf.textContent = 'Copied'; }, function () { cf.textContent = 'Copy blocked here'; }); } catch (e) { cf.textContent = 'Copy blocked here'; }
+    };
+  }
+
+  function renderDip() {
+    var KG = C.KG_PER_USG, load = z(S.fuel.fuelLoad), dip = n(S.fuel.dip), out = document.getElementById('dip-out'), h = '';
+    if (load > 26.4) h += '<div class="msg bad">Fuel to load (' + fmt(load, 1) + ' US gal) is more than the 26.4 US gal usable.</div>';
+    if (!isFinite(dip)) h += '<div class="msg note">Enter your dip reading to see how much to add to reach ' + fmt(load, 1) + ' US gal (' + fmt(load * KG, 1) + ' kg).</div>';
+    else {
+      var add = load - dip;
+      h += add >= 0
+        ? '<div class="kv" style="margin-top:12px"><span>Add to the tanks</span><span>' + fmt(add, 1) + ' US gal, ' + fmt(add * 3.78541, 1) + ' L, ' + fmt(add * KG, 1) + ' kg</span><span>Total on board then</span><span>' + fmt(load, 1) + ' US gal, ' + fmt(load * KG, 1) + ' kg</span></div>'
+        : '<div class="msg">You already have ' + fmt(-add, 1) + ' US gal more than the fuel to load. Nothing to add. Weight and balance uses the fuel to load figure, so change it to ' + fmt(dip, 1) + ' US gal if that is what is on board.</div>';
+    }
+    out.innerHTML = h;
+  }
+
+  function syncConv() {
+    var g = n(S.conv.gal), ids = { 'conv-gal': g, 'conv-l': g * 3.78541, 'conv-kg': g * C.KG_PER_USG };
+    Object.keys(ids).forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el && el !== document.activeElement) el.value = isFinite(ids[id]) ? +ids[id].toFixed(2) : '';
+    });
+  }
+
+  function renderWB(wb, burnKg) {
+    var w = S.wb, out = document.getElementById('wb-out');
+    var lm = wb.moment - burnKg * n(w.fuelArm), lkg = wb.tow - burnKg, lcg = lm / lkg, lmac = (lcg - n(w.macDatum)) / n(w.macLength) * 100;
+    var over = wb.over > 0;
+    var lim = [];
+    var fwd = n(w.fwd), aft = n(w.aft);
+    [['Take-off', wb.mac], ['Landing', lmac]].forEach(function (x) {
+      if (isFinite(fwd) && x[1] < fwd) lim.push(x[0] + ' CG is forward of the limit you entered.');
+      if (isFinite(aft) && x[1] > aft) lim.push(x[0] + ' CG is aft of the limit you entered.');
+    });
+    out.innerHTML =
+      '<div class="tiles"><div class="tile ' + (over ? 'no' : 'ok') + '"><div class="k">Take-off weight</div><div class="v">' + fmt(wb.tow, 1) + '</div><div class="u">kg of 720 maximum</div></div>' +
+      '<div class="tile"><div class="k">Take-off CG</div><div class="v">' + fmt(wb.mac, 1) + '</div><div class="u">% MAC, ' + fmt(wb.cg, 3) + ' m</div></div>' +
+      '<div class="tile"><div class="k">Landing CG</div><div class="v">' + fmt(lmac, 1) + '</div><div class="u">% MAC at ' + fmt(lkg, 1) + ' kg</div></div></div>' +
+      (over ? '<div class="msg bad">Over the 720 kg maximum by ' + fmt(wb.over, 1) + ' kg. Reduce fuel, baggage or crew weight.</div>' : '<div style="margin-bottom:12px"><span class="pill ok">' + fmt(-wb.over, 1) + ' kg under maximum weight</span></div>') +
+      '<table><thead><tr><th>Item</th><th>kg</th><th>Arm m</th><th>Moment</th></tr></thead><tbody>' +
+      wb.rows.map(function (r) { return '<tr><td>' + r.name + '</td><td class="m">' + fmt(r.kg, 1) + '</td><td class="m">' + fmt(r.arm, 3) + '</td><td class="m">' + fmt(r.moment, 2) + '</td></tr>'; }).join('') +
+      '<tr class="total"><td>Take-off</td><td class="m">' + fmt(wb.tow, 1) + '</td><td class="m">' + fmt(wb.cg, 3) + '</td><td class="m">' + fmt(wb.moment, 2) + '</td></tr>' +
+      '<tr><td>Less fuel burned (items 2 to 4)</td><td class="m">-' + fmt(burnKg, 1) + '</td><td class="m">' + fmt(n(w.fuelArm), 3) + '</td><td class="m">-' + fmt(burnKg * n(w.fuelArm), 2) + '</td></tr>' +
+      '<tr class="total"><td>Landing</td><td class="m">' + fmt(lkg, 1) + '</td><td class="m">' + fmt(lcg, 3) + '</td><td class="m">' + fmt(lm, 2) + '</td></tr></tbody></table>' +
+      msgs([], ['Fuel is ' + fmt(n(S.fuel.fuelLoad), 1) + ' US gal at 0.72 kg per litre. The centre of gravity limits are not on the AFM pages I have, so enter them in the aircraft figures to get a warning.'], lim);
+  }
+
+  function windText(x, e) {
+    var h = x.wind.head;
+    return (h >= 0 ? 'Headwind ' : 'Tailwind ') + fmt(Math.abs(h)) + ' kt, crosswind ' + fmt(Math.abs(x.wind.cross)) + ' kt';
+  }
+  function xwWarn(x, e) {
+    var lim = n(e.xwLimit);
+    return isFinite(lim) && Math.abs(x.wind.cross) > lim ? ['Crosswind of ' + fmt(Math.abs(x.wind.cross)) + ' kt is above the limit you entered (' + fmt(lim) + ' kt).'] : [];
+  }
+
+  function renderTO(wb) {
+    var e = S.dep, out = document.getElementById('to-out');
+    var x = C.takeoff(Object.assign(envIn(e), { weight: wb.tow }));
+    if (!isFinite(x.gr)) { out.innerHTML = '<div class="msg bad">Fill in elevation, QNH, temperature and runway length.</div>'; return; }
+    var gc = x.climbOK == null ? '' : (x.climbOK ? ' ' + pill('ok').replace('Fits', 'Meets required gradient') : ' ' + pill('no').replace('Too short', 'Below required gradient'));
+    out.innerHTML =
+      '<div class="tiles"><div class="tile ' + x.statusGR + '"><div class="k">Ground run</div><div class="v">' + fmt(x.grReq) + '</div><div class="u">m, AFM ' + fmt(x.gr) + ' m x ' + fmt(x.margin, 2) + '</div></div>' +
+      '<div class="tile ' + x.status50 + '"><div class="k">Distance to 50 ft</div><div class="v">' + fmt(x.d50Req) + '</div><div class="u">m, AFM ' + fmt(x.d50) + ' m x ' + fmt(x.margin, 2) + '</div></div></div>' +
+      barRow('Ground run', x.grReq, n(e.avail), x.statusGR) + barRow('Distance to 50 ft', x.d50Req, n(e.avail), x.status50) +
+      '<div class="kv"><span>Pressure altitude</span><span>' + fmt(x.pa) + ' ft</span><span>Wind on runway ' + esc(e.rwy) + '</span><span>' + windText(x, e) + '</span>' +
+      '<span>Take-off weight</span><span>' + fmt(wb.tow, 1) + ' kg</span>' +
+      '<span>Climb, take-off flaps, 61 KIAS</span><span>' + fmt(x.rocTO) + ' ft/min, ' + fmt(x.gradTO, 1) + '% (' + fmt(x.gradTO * 60.76) + ' ft/nm)' + '</span>' +
+      '<span>Climb, flaps up, 70 KIAS</span><span>' + fmt(x.rocEN) + ' ft/min, ' + fmt(x.gradEN, 1) + '% (' + fmt(x.gradEN * 60.76) + ' ft/nm)</span></div>' +
+      (gc ? '<div style="margin-top:8px">Required ' + fmt(n(e.reqGrad), 1) + '%: ' + gc + '</div>' : '') +
+      msgs(x.warnings.concat(xwWarn(x, e)), x.notes.concat(['Green is up to 85% of the runway used, amber up to 100%, red is more than the runway. Climb gradient is worked out from the AFM rate of climb and an approximate true airspeed. Dry paved runway only.']));
+  }
+
+  function renderLD(lw, overridden) {
+    var e = S.arr, out = document.getElementById('ld-out');
+    var x = C.landing(Object.assign(envIn(e), { weight: lw }));
+    if (!isFinite(x.gr)) { out.innerHTML = '<div class="msg bad">Fill in elevation, QNH, temperature and runway length.</div>'; return; }
+    var gc = x.climbOK == null ? '' : (x.climbOK ? pill('ok').replace('Fits', 'Meets required gradient') : pill('no').replace('Too short', 'Below required gradient'));
+    out.innerHTML =
+      '<div class="tiles"><div class="tile ' + x.statusGR + '"><div class="k">Ground run</div><div class="v">' + fmt(x.grReq) + '</div><div class="u">m after corrections</div></div>' +
+      '<div class="tile ' + x.status50 + '"><div class="k">Distance from 50 ft</div><div class="v">' + fmt(x.d50Req) + '</div><div class="u">m after corrections</div></div></div>' +
+      barRow('Ground run', x.grReq, n(e.avail), x.statusGR) + barRow('Distance from 50 ft', x.d50Req, n(e.avail), x.status50) +
+      '<table><thead><tr><th>Correction</th><th>Ground run</th><th>From 50 ft</th></tr></thead><tbody>' +
+      '<tr><td>AFM table, 720 kg</td><td class="m">' + fmt(x.grBase) + ' m</td><td class="m">' + fmt(x.d50Base) + ' m</td></tr>' +
+      '<tr><td>Wind (' + windText(x, e).split(',')[0].toLowerCase() + ')</td><td class="m">x ' + fmt(x.windGR, 2) + '</td><td class="m">x ' + fmt(x.windTot, 2) + '</td></tr>' +
+      '<tr><td>Weight (' + fmt(lw, 0) + ' kg)</td><td class="m">x ' + fmt(x.weightF, 2) + '</td><td class="m">x ' + fmt(x.weightF, 2) + '</td></tr>' +
+      '<tr><td>Runway slope</td><td class="m">x ' + fmt(x.slopeF, 2) + '</td><td class="m">ground run only</td></tr>' +
+      '<tr><td>Safety margin</td><td class="m">x ' + fmt(x.margin, 2) + '</td><td class="m">x ' + fmt(x.margin, 2) + '</td></tr></tbody></table>' +
+      '<div class="kv" style="margin-top:14px"><span>Pressure altitude</span><span>' + fmt(x.pa) + ' ft</span><span>Wind on runway ' + esc(e.rwy) + '</span><span>' + windText(x, e) + '</span>' +
+      '<span>Landing weight' + (overridden ? ' (your figure)' : ' (take-off less fuel burned)') + '</span><span>' + fmt(lw, 1) + ' kg</span>' +
+      '<span>Balked landing climb, landing flaps, 58 KIAS</span><span>' + fmt(x.balked, 1) + '% (' + fmt(x.balkedFtNm) + ' ft/nm)</span></div>' +
+      (gc ? '<div style="margin-top:8px">Required ' + fmt(n(e.reqGrad), 1) + '%: ' + gc + '</div>' : '') +
+      msgs(x.warnings.concat(xwWarn(x, e)), ['Corrections are the AFM page 5-14 rules: each 3 kt of headwind takes off 5% of the ground run and 3% of the total, each 3 kt of tailwind adds 20% and 13%, 3% off for each 50 kg under 720 kg, and the slope rates for your altitude. Hard runway only. Green is up to 85% of the runway used, amber up to 100%.']);
+  }
+
+  document.addEventListener('input', function (ev) {
+    var el = ev.target;
+    if (el.id === 'conv-gal' || el.id === 'conv-l' || el.id === 'conv-kg') {
+      var v0 = parseFloat(el.value);
+      S.conv.gal = !isFinite(v0) ? '' : el.id === 'conv-gal' ? v0 : el.id === 'conv-l' ? v0 / 3.78541 : v0 / C.KG_PER_USG;
+      syncConv(); save(); return;
+    }
+    var k = el.dataset && el.dataset.k;
+    if (!k) return;
+    var v = el.type === 'number' ? (el.value === '' ? '' : parseFloat(el.value)) : el.value;
+    if (el.type === 'number' && v !== '' && !isFinite(v)) v = '';
+    setP(k, v);
+    sync();
+    recalc(); save();
+  });
+  document.addEventListener('change', function (ev) {
+    var el = ev.target, k = el.dataset && el.dataset.k;
+    if (!k) return;
+    var m = /^(dep|arr)\.rwy$/.exec(k);
+    if (m && RWY[el.value]) { S[m[1]].rwyHdg = RWY[el.value].hdg; S[m[1]].avail = RWY[el.value].len; sync(); }
+    recalc(); save();
+  });
+  document.addEventListener('click', function (ev) {
+    var t = ev.target;
+    if (t.dataset && t.dataset.tab) { go(t.dataset.tab); return; }
+    if (t.dataset && t.dataset.del != null) { S.fuel.legs.splice(+t.dataset.del, 1); renderLegs(); recalc(); save(); return; }
+    if (t.id === 'add-leg') { S.fuel.legs.push({ n: '', sd: '', dist: '', trk: '', wdir: S.fuel.legs.length ? S.fuel.legs[S.fuel.legs.length - 1].wdir : '', wspd: S.fuel.legs.length ? S.fuel.legs[S.fuel.legs.length - 1].wspd : '' }); renderLegs(); recalc(); save(); return; }
+    if (t.id === 'conv-use') { var g = n(S.conv.gal); if (isFinite(g)) { S.fuel.fuelLoad = +g.toFixed(2); sync(); recalc(); save(); } return; }
+    if (t.id === 'copy-dep') { var w = S.arr.weightOverride; S.arr = Object.assign(clone(S.dep), { weightOverride: w }); sync(); recalc(); save(); }
+  });
+
+  function go(name) {
+    if (!/^(fuel|weight|takeoff|landing)$/.test(name)) name = 'fuel';
+    tab = name;
+    document.querySelectorAll('section.pane').forEach(function (s) { s.classList.toggle('on', s.id === 'p-' + name); });
+    document.querySelectorAll('nav.tabs button').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false'); });
+    try { if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name); } catch (e) { try { location.hash = name; } catch (e2) {} }
+  }
+  window.addEventListener('hashchange', function () { go(location.hash.replace('#', '')); });
+
+  build();
+  syncConv();
+  recalc();
+  go(location.hash.replace('#', '') || 'fuel');
+})();
+</script>
+<script>try{if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)){navigator.serviceWorker.register('sw.js').catch(function(){});}}catch(e){}</script>
+</body>
+</html>
